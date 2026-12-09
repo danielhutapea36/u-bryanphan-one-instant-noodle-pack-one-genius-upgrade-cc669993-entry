@@ -1,99 +1,94 @@
 #!/usr/bin/env python3
-"""Write one instant-noodle upgrade line to /output/entry.txt.
+"""Write the cacio e pepe noodle upgrade to /output/entry.txt.
 
-The line gives a single packet of instant noodles the cacio e pepe
-treatment: Pecorino, cracked black pepper and starchy noodle water,
-tossed until every strand gleams. One named restaurant technique,
-one clear upgrade, no list of extras. Stdlib only. Deterministic:
-the same line every run, no randomness, no network, no reads
-outside this file.
+The entry is one sentence and one upgrade: a packet of instant
+noodles given the cacio e pepe treatment, so it eats like a
+restaurant bowl. The program uses only the standard library, takes
+no input, touches no network, and writes the same bytes on every
+run.
 """
 
 import os
 import sys
 
-MAX_CHARS = 180
+LIMIT = 180
 
-# The line is built from three fragments so its shape is visible in
-# the code: the move, the ingredients, and the payoff.
-_FRAG_HEAD = "Give the packet the cacio e pepe treatment: "
-_FRAG_MIDDLE = "Pecorino, cracked black pepper and starchy noodle water, "
-_FRAG_TAIL = "tossed until every strand gleams with cheese and pepper."
-
-LINE = _FRAG_HEAD + _FRAG_MIDDLE + _FRAG_TAIL
+ENTRY = (
+    "Give the packet the cacio e pepe treatment: Pecorino, cracked "
+    "black pepper and starchy noodle water, tossed until every strand "
+    "gleams with cheese and pepper."
+)
 
 
-def gate_ok(text):
-    """True when text passes the make.fun gate for this bounty."""
+def valid(text):
+    """Check a candidate against the competition gate: 1-180 chars,
+    one line, no control characters, exactly one sentence, has letters."""
     if not isinstance(text, str):
         return False
-    if not 1 <= len(text) <= MAX_CHARS:
+    if len(text) < 1 or len(text) > LIMIT:
         return False
-    if text.strip() == "":
+    if not text.strip():
         return False
-    if "\n" in text or "\r" in text:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return False
-    for ch in text:
-        if ord(ch) < 32 or ord(ch) == 127:
-            return False
+    if text.count(".") != 1 or not text.endswith("."):
+        return False
     return any(ch.isalpha() for ch in text)
 
 
-def run_self_tests():
-    """Gate edge cases: each (candidate, expected) pair must match."""
+def self_test():
+    """Run the gate over edge cases; True when all behave as expected."""
     cases = [
-        ("", False),                                  # empty
-        ("   ", False),                               # whitespace only
-        ("x" * 181, False),                           # over the 180 limit
-        ("y" * 180, True),                            # exactly at the limit
-        ("one line\ntwo lines", False),               # two lines
-        ("tab\there", False),                         # control character
-        ("1234567890", False),                        # no letters at all
-        (LINE, True),                                 # the entry itself
-        (" a ", True),                                # short but valid
-        ("z", True),                                  # single letter
-        ("Give the packet the cacio e pepe treatment: "
-         "Pecorino, cracked black pepper and starchy noodle water, "
-         "tossed until every strand gleams with cheese and pepper.",
-         True),                                       # same line, rebuilt
+        ("", False),
+        ("   ", False),
+        ("x" * 181, False),
+        ("y" * 179 + ".", True),
+        ("first line\nsecond line", False),
+        ("with\ttab", False),
+        ("9876543210", False),
+        ("One sentence. Two sentences.", False),
+        (ENTRY, True),
+        ("q.", True),
+        ("w.", True),
+        (
+            "Give the packet the cacio e pepe treatment: Pecorino, "
+            "cracked black pepper and starchy noodle water, tossed "
+            "until every strand gleams with cheese and pepper.",
+            True,
+        ),
     ]
-    failures = 0
-    for candidate, expected in cases:
-        got = gate_ok(candidate)
-        mark = "ok  " if got == expected else "FAIL"
-        if got != expected:
-            failures += 1
-        print("%s %-60r -> %s (want %s)" % (mark, candidate[:60], got, expected))
-    print("%d/%d self-tests passed" % (len(cases) - failures, len(cases)))
-    return failures == 0
+    bad = 0
+    for candidate, want in cases:
+        got = valid(candidate)
+        if got != want:
+            bad += 1
+            print("FAIL %r -> %s (want %s)" % (candidate[:50], got, want))
+        else:
+            print("ok   %r -> %s" % (candidate[:50], got))
+    print("%d/%d self-tests passed" % (len(cases) - bad, len(cases)))
+    return bad == 0
 
 
-def output_dir():
-    """Directory the entry goes in: MAKEFUN_OUTPUT_DIR, else /output."""
-    chosen = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
-    if chosen:
-        return chosen
-    return "/output"
-
-
-def write_entry():
-    """Validate the line, write it, read it back byte for byte."""
-    if not gate_ok(LINE):
-        raise SystemExit("gate check failed for the entry line")
-    folder = output_dir()
+def main(argv):
+    """Write the entry, or run the self-test with --self-test."""
+    if "--self-test" in argv:
+        return 0 if self_test() else 1
+    if not valid(ENTRY):
+        print("entry fails the gate", file=sys.stderr)
+        return 1
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(folder, exist_ok=True)
     target = os.path.join(folder, "entry.txt")
-    payload = LINE.encode("utf-8")
+    data = ENTRY.encode("utf-8")
     with open(target, "wb") as handle:
-        handle.write(payload)
+        handle.write(data)
     with open(target, "rb") as handle:
-        back = handle.read()
-    if back != payload:
-        raise SystemExit("read-back mismatch: entry.txt differs from the line")
-    print("wrote %s (%d chars, %d bytes)" % (target, len(LINE), len(payload)))
+        if handle.read() != data:
+            print("read-back mismatch", file=sys.stderr)
+            return 1
+    print("wrote %s (%d characters, %d bytes)" % (target, len(ENTRY), len(data)))
+    return 0
 
 
 if __name__ == "__main__":
-    if "--self-test" in sys.argv[1:]:
-        sys.exit(0 if run_self_tests() else 1)
-    write_entry()
+    raise SystemExit(main(sys.argv[1:]))
